@@ -234,14 +234,6 @@ export default class DiscordBot {
         }
 
         if (oldStatePrivateCall) {
-          // Someone has left a privateCallChannel
-          const membersSize = oldState.channel && typeof oldState.channel.members !== 'undefined' ? (oldState.channel.members.size ?? (oldState.channel.members?.cache?.size ?? 0)) : 0;
-          if (membersSize === 0) {
-            oldStatePrivateCall.reserved = false;
-            oldStatePrivateCall.inUse = false;
-            console.info(chalk.magenta('voiceStateUpdate PCC'), this.privateCallChannels);
-          }
-
           // If the user moved out of a private call into a non-private channel, treat this as leaving the call
           if (!newStatePrivateCall) {
             try {
@@ -268,7 +260,33 @@ export default class DiscordBot {
       }
     } catch (err) {
       console.warn(chalk.red('onVoiceStateUpdate handler error'), err?.message || err);
+    } finally {
+      // Whoever left and wherever they went, even if they had already quit the web UI
+      this.freeRoomIfEmpty(oldState, newState);
     }
+  }
+
+  /**
+   * The last person leaving a private call channel frees it and ends its call
+   */
+  freeRoomIfEmpty(oldState, newState) {
+    const room = this.privateCallChannels.find(c => c.id === oldState.channelId);
+    if (!room || newState.channelId === room.id) return;
+    const members = oldState.channel?.members;
+    if ((members?.size ?? members?.cache?.size ?? 0) > 0) return;
+
+    room.reserved = false;
+    room.inUse = false;
+    console.info(chalk.magenta('voiceStateUpdate PCC'), this.privateCallChannels);
+    void this.gameManager?.callManager?.terminateCallForChannel?.(room.id);
+  }
+
+  /**
+   * A room is free if nothing holds it and nobody is actually in it
+   */
+  isRoomFree(room) {
+    const channel = this.client.guilds?.cache?.get(this.guildId)?.channels?.cache?.get(room.id);
+    return !room.reserved && !room.inUse && !(channel?.members?.size > 0);
   }
 
   /**
@@ -412,7 +430,7 @@ export default class DiscordBot {
    * @returns {string} channelId;
    */
   getAvailableCallChannel() {
-    const channel = this.privateCallChannels.find(c => c.reserved === false && c.inUse === false);
+    const channel = this.privateCallChannels.find(c => this.isRoomFree(c));
     if (typeof channel === 'undefined') {
       console.error(chalk.red("No available private call rooms:"),this.privateCallChannels);
       return null;
@@ -682,7 +700,7 @@ export default class DiscordBot {
    * @private
    */
   _hasAvailableChannel() {
-    return this.privateCallChannels.some(c => !c.reserved && !c.inUse);
+    return this.privateCallChannels.some(c => this.isRoomFree(c));
   }
 
   /**
@@ -691,7 +709,7 @@ export default class DiscordBot {
    * @private
    */
   _findAvailableChannel() {
-    const availableChannel = this.privateCallChannels.find(c => !c.reserved && !c.inUse);
+    const availableChannel = this.privateCallChannels.find(c => this.isRoomFree(c));
     return availableChannel ? { id: availableChannel.id, name: `Channel-${availableChannel.id}` } : null;
   }
 

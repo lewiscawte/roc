@@ -1089,12 +1089,9 @@ export default class UnifiedCallManager {
     }
 
     if (moveFailed) {
-      // Release reservation and move to past calls as an ended call
-      if (call.channel) {
-        this.bot.releasePrivateCallChannelReservation(call.channel);
-      }
       // Move call to past which will set an appropriate final status (ENDED for P2P)
       this.moveCallToPast(call);
+      await this._clearRoom(call.channel);
       // Update phone call queues
       this.updatePhoneCallQueues(allPhones);
       console.info(chalk.magenta('UnifiedCallManager'), `acceptP2PCall failed and moved to past: ${call.id}`);
@@ -1106,6 +1103,17 @@ export default class UnifiedCallManager {
     console.info(chalk.magenta('UnifiedCallManager'), `acceptP2PCall completed: ${call.id} status=${call.status}`);
     //console.log(chalk.green('UnifiedCallManager'), `P2P call ${call.id} accepted by ${acceptingPhone.getId()}`);
     return true;
+  }
+
+  /**
+   * Give back the room of a call that failed to set up, moving out anyone already in it
+   * @param {string} channelId
+   * @private
+   */
+  async _clearRoom(channelId) {
+    await this.bot.terminateCallForChannel?.(channelId, 'SYSTEM', 'ERROR');
+    // Still give it back if Discord couldn't be reached; isRoomFree skips it while occupied
+    this.bot.releasePrivateCallChannelReservation(channelId);
   }
 
   /**
@@ -1236,13 +1244,11 @@ export default class UnifiedCallManager {
       }
 
       if (moveFailed) {
-        // Release reservation and roll back call state for group calls
-        if (call.channel) {
-          this.bot.releasePrivateCallChannelReservation(call.channel);
-        }
+        // Roll back call state for group calls and give the room back
         call.updateStatus(BaseCall.STATUS.N4_TERMINATING);
         this.activeCalls.delete(call.id);
         this.requestedCalls.set(call.id, call);
+        await this._clearRoom(call.channel);
         return false;
       }
 
@@ -1364,12 +1370,10 @@ export default class UnifiedCallManager {
     }
 
     if (moveFailed) {
-      if (call.channel) {
-        this.bot.releasePrivateCallChannelReservation(call.channel);
-      }
       call.updateStatus(BaseCall.STATUS.N4_TERMINATING);
       this.activeCalls.delete(call.id);
       this.requestedCalls.set(call.id, call);
+      await this._clearRoom(call.channel);
       return false;
     }
 
@@ -1986,7 +1990,8 @@ _finalCallCleanup(call, reason) {
   async terminateCallForChannel(channelId) {
     // Find call using this channel
     for (const call of this.activeCalls.values()) {
-      if (call.channel === channelId) {
+      // Skip calls already being terminated: emptying their room is what got us here
+      if (call.channel === channelId && ![STATUS.ENDED, STATUS.N4_TERMINATING].includes(call.status)) {
         // Use system-initiated termination (no socket) so we pass null as socketId
         return await this.terminateCall(null, call.id, 'CHANNEL_TERMINATE');
       }
