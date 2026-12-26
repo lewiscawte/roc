@@ -431,7 +431,34 @@ describe('adminSockets - Authorization & Error Handling', () => {
     });
   });
 
+  test.each(['createPhone', 'claimPhone', 'unclaimPhone', 'releasePanel', 'enableConnections', 'disableConnections', 'adminKickFromCall'])(
+    '%s is refused unless sent by a logged-in admin', (event) => {
+      phoneManager.getPhone.mockReturnValue({ id: 'phone1' });
+      gameManager.findUserBySocketId.mockReturnValue({ discordId: 'user-123' });
+      adminSockets(socket, gameManager, phoneManager, config);
+      const actions = [
+        phoneManager.generatePhoneForPerson, phoneManager.assignPhone, phoneManager.unassignPhone,
+        gameManager.releasePanel, gameManager.enableConnections, gameManager.disableConnections,
+        gameManager.kickUserFromCall
+      ];
+      const calls = () => actions.reduce((total, action) => total + action.mock.calls.length, 0);
+
+      for (const discordId of [undefined, 'user-123']) {
+        socket.discordId = discordId;
+        socket.trigger(event, { phoneId: 'phone1', simId: 'sim' });
+        expect(calls()).toBe(0);
+      }
+
+      socket.discordId = 'admin-user';
+      socket.trigger(event, { phoneId: 'phone1', simId: 'sim' });
+      expect(calls()).toBe(1);
+    });
+
   describe('EDGE CASE: Phone management operations', () => {
+    beforeEach(() => {
+      socket.discordId = 'admin-user';
+    });
+
     test('createPhone should handle missing parameters', async () => {
       adminSockets(socket, gameManager, phoneManager, config);
 

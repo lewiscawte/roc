@@ -12,6 +12,15 @@ import fs from 'fs';
  * @param {*} config 
  */
 export function adminSockets(socket, gameManager, phoneManager, config) {
+  /** Handle an event only if it comes from a logged-in admin */
+  const adminOn = (event, handler) => socket.on(event, (...args) => {
+    if (!config.superUsers.includes(socket.discordId)) {
+      console.warn(chalk.red('Not authorized:'), event, socket.id);
+      return;
+    }
+    return handler(...args);
+  });
+
   socket.on("adminLogin", async function (msg, callback) {
     if (config.superUsers.some(u => u === msg.discordId)) {
       await gameManager.registerUser(socket, msg.discordId, 'admin');
@@ -108,7 +117,7 @@ export function adminSockets(socket, gameManager, phoneManager, config) {
     }
   });
 
-  socket.on("createPhone", function (msg) {
+  adminOn("createPhone", function (msg) {
     try {
       // Accept optional shared flag for admin-created phones
       phoneManager.generatePhoneForPerson(msg.number, msg.name, msg.type, msg.location, msg.hidden, msg.shared)
@@ -119,7 +128,7 @@ export function adminSockets(socket, gameManager, phoneManager, config) {
     }
   });
 
-  socket.on('claimPhone', function (msg) {
+  adminOn('claimPhone', function (msg) {
     const phone = phoneManager.getPhone(msg.phoneId);
     const user = gameManager.findUserBySocketId(socket.id);
     if(phone && user) {
@@ -131,7 +140,7 @@ export function adminSockets(socket, gameManager, phoneManager, config) {
     }
   });
 
-  socket.on('unclaimPhone', function (msg) {
+  adminOn('unclaimPhone', function (msg) {
     const phone = phoneManager.getPhone(msg.phoneId);
     if(phone) {
       phoneManager.unassignPhone(phone);
@@ -188,7 +197,7 @@ export function adminSockets(socket, gameManager, phoneManager, config) {
     }
   });
 
-  socket.on("releasePanel", function (msg) {
+  adminOn("releasePanel", function (msg) {
     gameManager.releasePanel(msg.player, msg.sim, msg.panel);
   });
 
@@ -223,10 +232,10 @@ export function adminSockets(socket, gameManager, phoneManager, config) {
     }
   });
 
-  socket.on("enableConnections", function (msg) {
+  adminOn("enableConnections", function (msg) {
     gameManager.enableConnections(msg.simId);
   });
-  socket.on("disableConnections", function (msg) {
+  adminOn("disableConnections", function (msg) {
     gameManager.disableConnections(msg.simId);
   });
 
@@ -245,7 +254,7 @@ export function adminSockets(socket, gameManager, phoneManager, config) {
   });
 
   // kick the user from the call handler thingey socket yum
-  socket.on("adminKickFromCall", function (msg) {
+  adminOn("adminKickFromCall", function (msg) {
     gameManager.kickUserFromCall(msg);
   });
 }

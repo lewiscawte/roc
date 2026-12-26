@@ -46,7 +46,13 @@ export function rocSockets (socket, gameManager) {
   });
 
   socket.on('movePlayerVoiceChannel', function(msg){
-    gameManager.movePlayerToVoiceChannel(msg.user, msg.channel);
+    // Players can only move themselves, and only to a sim's channel (not into a private call)
+    const user = gameManager.findUserBySocketId(socket.id);
+    if (!user || !msg?.channel || !gameManager.sims.some(sim => sim.config?.channel === msg.channel)) {
+      console.warn(chalk.red('movePlayerVoiceChannel refused'), socket.id, msg?.channel);
+      return;
+    }
+    return gameManager.movePlayerToVoiceChannel(user.discordId, msg.channel);
   });
 
   socket.on("requestGameUpdate", () => {
