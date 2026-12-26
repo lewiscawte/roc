@@ -17,7 +17,7 @@
     "discord.js": "^14.29.0",
     "nodemon": "^3.1.9",
     "socket.io": "^4.7.4",
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
